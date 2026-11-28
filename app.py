@@ -1,5 +1,6 @@
 import os
 import re
+import base64
 import requests
 from flask import Flask, request
 from groq import Groq
@@ -15,7 +16,7 @@ WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
 VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
 SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
 
-PDF_GITHUB_API = "https://github.com"
+REPO_TREE_API = "https://github.com"
 
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 historial_chats = {}
@@ -26,10 +27,16 @@ def obtener_pdf_bytes():
     if pdf_cache:
         return pdf_cache
     try:
-        r = requests.get(PDF_GITHUB_API, headers={"Accept": "application/vnd.github.v3.raw"}, timeout=20)
-        if r.status_code == 200 and len(r.content) > 1000:
-            pdf_cache = r.content
-            return pdf_cache
+        tree_res = requests.get(REPO_TREE_API, timeout=10)
+        if tree_res.status_code == 200:
+            for item in tree_res.json().get("tree", []):
+                if item.get("path", "").lower().endswith(".pdf"):
+                    blob_url = item.get("url")
+                    blob_res = requests.get(blob_url, timeout=20)
+                    if blob_res.status_code == 200:
+                        contenido_b64 = blob_res.json().get("content", "")
+                        pdf_cache = base64.b64decode(contenido_b64)
+                        return pdf_cache
     except Exception as e:
         print("Error obteniendo PDF:", e)
     return None
@@ -132,7 +139,7 @@ def procesar_ia(user_id, canal, mensaje_usuario):
         guardar_lead_sheets(canal, user_id, "GUARDAR_CRM|" + crm_match.group(1))
         respuesta = re.sub(r"\[GUARDAR_CRM\|.*?\]", "", respuesta).strip()
 
-    palabras_clave_pdf = ["catalogo", "catálogo", "foto", "fotos", "imagen", "imagenes", "imágenes", "muestrame", "muéstrame", "ver modelos", "colores"]
+    palabras_clave_pdf = ["catalogo", "catálogo", "pdf", "documento", "foto", "fotos", "imagen", "imagenes", "imágenes", "muestrame", "muéstrame", "ver modelos", "colores"]
     pidio_visual = any(p in mensaje_usuario.lower() for p in palabras_clave_pdf)
     enviar_pdf = pidio_visual or ("[ENVIAR_CATALOGO]" in respuesta)
     respuesta = respuesta.replace("[ENVIAR_CATALOGO]", "").strip()
@@ -148,14 +155,14 @@ def webhook_telegram():
             texto = data["message"]["text"]
             respuesta, enviar_pdf = procesar_ia(chat_id, "Telegram", texto)
             
-            requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={
+            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
                 "chat_id": chat_id, "text": respuesta
             })
             if enviar_pdf:
                 pdf_bytes = obtener_pdf_bytes()
                 if pdf_bytes:
                     requests.post(
-                        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument",
+                        f"https://telegram.org{TELEGRAM_TOKEN}/sendDocument",
                         data={"chat_id": chat_id, "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"},
                         files={"document": ("Catalogo_Winer_PVC.pdf", pdf_bytes, "application/pdf")}
                     )

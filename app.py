@@ -53,7 +53,6 @@ def guardar_lead_sheets(canal, contacto, datos_str):
         pass
 
 def generar_respuesta_ia(mensajes_sistema, historial):
-    errores = []
     if groq_client:
         try:
             modelos_groq = [
@@ -71,7 +70,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
             primera = next(iter(chat.choices))
             return primera.message.content
         except Exception as e:
-            errores.append(f"Groq: {str(e)}")
+            print("Error Groq:", e)
 
     if GEMINI_API_KEY:
         try:
@@ -92,12 +91,10 @@ def generar_respuesta_ia(mensajes_sistema, historial):
                 cand = next(iter(datos.get("candidates", [])))
                 parte = next(iter(cand.get("content", {}).get("parts", [])))
                 return parte.get("text", "")
-            else:
-                errores.append(f"Gemini HTTP {res.status_code}: {res.text[:150]}")
         except Exception as e:
-            errores.append(f"Gemini: {str(e)}")
+            print("Error Gemini:", e)
 
-    return "Hola! Bienvenido a Winer. En qué medidas o modelos de ventanas PVC te puedo ayudar hoy?\n" + "\n".join(errores)
+    return "Hola! Bienvenido a Winer. En qué medidas o modelos de ventanas PVC te puedo ayudar hoy?"
 
 def procesar_ia(user_id, canal, mensaje_usuario):
     if user_id not in historial_chats:
@@ -135,15 +132,17 @@ def webhook_telegram():
             texto = data["message"]["text"]
             respuesta, enviar_pdf = procesar_ia(chat_id, "Telegram", texto)
             
-            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
+            requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={
                 "chat_id": chat_id, "text": respuesta
             })
             if enviar_pdf:
-                requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendDocument", json={
-                    "chat_id": chat_id,
-                    "document": CATALOGO_PDF_URL,
-                    "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer"
-                })
+                pdf_resp = requests.get(CATALOGO_PDF_URL, timeout=15)
+                if pdf_resp.status_code == 200:
+                    requests.post(
+                        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument",
+                        data={"chat_id": chat_id, "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer"},
+                        files={"document": ("Catalogo_Winer_PVC.pdf", pdf_resp.content, "application/pdf")}
+                    )
     except Exception as e:
         print("Error general Telegram:", e)
     return "OK", 200

@@ -163,6 +163,42 @@ def webhook_whatsapp():
         print("Error WA:", e)
     return "OK", 200
 
+WAHA_URL = (os.environ.get("WAHA_URL") or "").strip().rstrip("/")
+WAHA_KEY = (os.environ.get("WAHA_KEY") or "winer2026").strip()
+
+@app.route("/waha", methods=["POST"])
+def webhook_waha():
+    try:
+        data = request.json or {}
+        if data.get("event") != "message":
+            return "OK", 200
+        payload = data.get("payload") or {}
+        if payload.get("fromMe"):
+            return "OK", 200
+        chat_id = str(payload.get("from") or "")
+        texto = str(payload.get("body") or "").strip()
+        if not chat_id or not texto or "@g.us" in chat_id:
+            return "OK", 200
+
+        resp, pdf = procesar_ia(chat_id, "WhatsApp", texto)
+        hdr = {"X-Api-Key": WAHA_KEY, "Content-Type": "application/json"}
+        requests.post(f"{WAHA_URL}/api/sendText", headers=hdr, json={
+            "session": "default", "chatId": chat_id, "text": resp
+        }, timeout=10)
+        if pdf:
+            requests.post(f"{WAHA_URL}/api/sendFile", headers=hdr, json={
+                "session": "default",
+                "chatId": chat_id,
+                "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Págs)",
+                "file": {
+                    "mimetype": "application/pdf",
+                    "filename": "Catalogo_Winer_PVC.pdf",
+                    "url": "https://githubusercontent.com"
+                }
+            }, timeout=20)
+    except Exception as e:
+        print("Error WAHA:", e)
+    return "OK", 200
 @app.route("/", methods=["GET"])
 def home():
     return "Agente IA Winer Activo 24/7", 200

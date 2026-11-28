@@ -7,13 +7,13 @@ from conocimiento import PROMPT_SISTEMA, FOTOS_WINER
 
 app = Flask(__name__)
 
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
-WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN")
-WHATSAPP_PHONE_ID = os.environ.get("WHATSAPP_PHONE_ID")
-VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "winer2026")
-SHEETS_URL = os.environ.get("SHEETS_URL")
+GROQ_API_KEY = (os.environ.get("GROQ_API_KEY") or "").strip()
+GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY") or "").strip()
+TELEGRAM_TOKEN = (os.environ.get("TELEGRAM_TOKEN") or "").strip()
+WHATSAPP_TOKEN = (os.environ.get("WHATSAPP_TOKEN") or "").strip()
+WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
+VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
+SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
 
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 historial_chats = {}
@@ -34,10 +34,10 @@ def guardar_lead_sheets(canal, contacto, datos_str):
         return
     try:
         partes = datos_str.split("|")
-        nombre = partes.strip() if len(partes) > 1 else "Cliente"
-        comuna = partes.strip() if len(partes) > 2 else "Por definir"
-        detalle = partes.strip() if len(partes) > 3 else ""
-        monto = partes.strip() if len(partes) > 4 else "0"
+        nombre = partes[1].strip() if len(partes) > 1 else "Cliente"
+        comuna = partes[2].strip() if len(partes) > 2 else "Por definir"
+        detalle = partes[3].strip() if len(partes) > 3 else ""
+        monto = partes[4].strip() if len(partes) > 4 else "0"
         payload = {
             "canal": canal,
             "nombre": nombre,
@@ -52,6 +52,7 @@ def guardar_lead_sheets(canal, contacto, datos_str):
         pass
 
 def generar_respuesta_ia(mensajes_sistema, historial):
+    errores = []
     if groq_client:
         try:
             mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
@@ -61,35 +62,35 @@ def generar_respuesta_ia(mensajes_sistema, historial):
                 temperature=0.4,
                 max_tokens=700
             )
-            primera_opcion = next(iter(chat.choices))
-            return primera_opcion.message.content
+            return chat.choices[0].message.content
         except Exception as e:
-            print("Error Groq:", e)
+            errores.append(f"Groq: {str(e)}")
+    else:
+        errores.append("Groq: Sin API Key")
 
     if GEMINI_API_KEY:
         try:
             conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
-            base_gemini = "https://googleapis.com"
+            url = f"https://googleapis.com{GEMINI_API_KEY}"
             res = requests.post(
-                base_gemini,
-                params={"key": GEMINI_API_KEY},
+                url,
                 json={
                     "system_instruction": {"parts": [{"text": mensajes_sistema}]},
                     "contents": [{"parts": [{"text": conversacion}]}]
                 },
-                timeout=10
+                timeout=12
             )
             if res.status_code == 200:
                 datos = res.json()
-                candidato = next(iter(datos.get("candidates", [])))
-                parte = next(iter(candidato.get("content", {}).get("parts", [])))
-                return parte.get("text", "")
+                return datos["candidates"][0]["content"]["parts"][0]["text"]
             else:
-                print("Error Gemini HTTP:", res.text)
+                errores.append(f"Gemini HTTP {res.status_code}: {res.text[:200]}")
         except Exception as e:
-            print("Error Gemini:", e)
+            errores.append(f"Gemini: {str(e)}")
+    else:
+        errores.append("Gemini: Sin API Key")
 
-    return "¡Hola! 👋 Bienvenido a **Winer**, especialistas en ventanas y puertas de PVC termoacústicas. ¿En qué medidas o modelos te puedo ayudar hoy?"
+    return "⚠️ Diagnóstico técnico:\n" + "\n".join(errores)
 
 def procesar_ia(user_id, canal, mensaje_usuario):
     if user_id not in historial_chats:
@@ -146,11 +147,9 @@ def webhook_whatsapp():
 
     data = request.json or {}
     try:
-        entry = next(iter(data.get("entry", [])))
-        change = next(iter(entry.get("changes", [])))
-        value = change.get("value", {})
-        if "messages" in value:
-            msg = next(iter(value["messages"]))
+        entry = data["entry"][0]["changes"][0]["value"]
+        if "messages" in entry:
+            msg = entry["messages"][0]
             telefono = msg["from"]
             if msg["type"] == "text":
                 texto = msg["text"]["body"]

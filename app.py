@@ -12,8 +12,8 @@ WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
 VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
 SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
 
-GH_API = "https://api." + "://github.com"
-DRIVE_URL = "https://drive." + "://google.com"
+GH_API = "".join(["https://", "api.", "github", ".com/repos/lcproyectos/winer-agente-ia/git/trees/main"])
+DRIVE_URL = "".join(["https://", "drive.", "google", ".com/file/d/1oJeL_M9UJk9HdAJyICChiSfZTlWcZJi6/view?usp=sharing"])
 
 PROMPT_SISTEMA = """Eres el Asesor Oficial de WINER (ERYAP Grup, certificado IFT Rosenheim Alemania, ISO 9001). Responde en español cercano, con viñetas (•) y emojis moderados. PROHIBIDO usar tablas con barras (|).
 CATÁLOGO WINER (16 págs):

@@ -3,7 +3,7 @@ import re
 import requests
 from flask import Flask, request
 from groq import Groq
-from conocimiento import PROMPT_SISTEMA, FOTOS_WINER
+from conocimiento import PROMPT_SISTEMA, CATALOGO_PDF_URL
 
 app = Flask(__name__)
 
@@ -119,14 +119,12 @@ def procesar_ia(user_id, canal, mensaje_usuario):
         guardar_lead_sheets(canal, user_id, "GUARDAR_CRM|" + crm_match.group(1))
         respuesta = re.sub(r"\[GUARDAR_CRM\|.*?\]", "", respuesta).strip()
 
-    foto_url = None
-    foto_match = re.search(r"\[FOTO:(ER80|ER70|SLIDE|COLORES)\]", respuesta)
-    if foto_match:
-        clave = foto_match.group(1)
-        foto_url = FOTOS_WINER.get(clave)
-        respuesta = re.sub(r"\[FOTO:.*?\]", "", respuesta).strip()
+    enviar_pdf = False
+    if "[ENVIAR_CATALOGO]" in respuesta:
+        enviar_pdf = True
+        respuesta = respuesta.replace("[ENVIAR_CATALOGO]", "").strip()
 
-    return respuesta, foto_url
+    return respuesta, enviar_pdf
 
 @app.route("/telegram", methods=["POST"])
 def webhook_telegram():
@@ -135,14 +133,16 @@ def webhook_telegram():
         if "message" in data and "text" in data["message"]:
             chat_id = str(data["message"]["chat"]["id"])
             texto = data["message"]["text"]
-            respuesta, foto_url = procesar_ia(chat_id, "Telegram", texto)
+            respuesta, enviar_pdf = procesar_ia(chat_id, "Telegram", texto)
             
-            requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={
+            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
                 "chat_id": chat_id, "text": respuesta
             })
-            if foto_url:
-                requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto", json={
-                    "chat_id": chat_id, "photo": foto_url
+            if enviar_pdf:
+                requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendDocument", json={
+                    "chat_id": chat_id,
+                    "document": CATALOGO_PDF_URL,
+                    "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer"
                 })
     except Exception as e:
         print("Error general Telegram:", e)
@@ -165,7 +165,7 @@ def webhook_whatsapp():
             telefono = msg["from"]
             if msg["type"] == "text":
                 texto = msg["text"]["body"]
-                respuesta, foto_url = procesar_ia(telefono, "WhatsApp", texto)
+                respuesta, enviar_pdf = procesar_ia(telefono, "WhatsApp", texto)
                 
                 headers = {"Authorization": f"Bearer {WHATSAPP_TOKEN}", "Content-Type": "application/json"}
                 url_wa = f"https://facebook.com{WHATSAPP_PHONE_ID}/messages"
@@ -173,9 +173,16 @@ def webhook_whatsapp():
                 requests.post(url_wa, headers=headers, json={
                     "messaging_product": "whatsapp", "to": telefono, "type": "text", "text": {"body": respuesta}
                 })
-                if foto_url:
+                if enviar_pdf:
                     requests.post(url_wa, headers=headers, json={
-                        "messaging_product": "whatsapp", "to": telefono, "type": "image", "image": {"link": foto_url}
+                        "messaging_product": "whatsapp",
+                        "to": telefono,
+                        "type": "document",
+                        "document": {
+                            "link": CATALOGO_PDF_URL,
+                            "filename": "Catalogo_Winer_PVC.pdf",
+                            "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer"
+                        }
                     })
     except Exception as e:
         print("Error WhatsApp:", e)

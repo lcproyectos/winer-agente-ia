@@ -3,18 +3,22 @@ import re
 import requests
 from flask import Flask, request
 from groq import Groq
+from google import genai
+from google.genai import types
 from conocimiento import PROMPT_SISTEMA, FOTOS_WINER
 
 app = Flask(__name__)
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN")
 WHATSAPP_PHONE_ID = os.environ.get("WHATSAPP_PHONE_ID")
 VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "winer2026")
 SHEETS_URL = os.environ.get("SHEETS_URL")
 
-client = Groq(api_key=GROQ_API_KEY)
+groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 historial_chats = {}
 
 def consultar_pedidos_sheets():
@@ -46,6 +50,40 @@ def guardar_lead_sheets(canal, contacto, datos_str):
     except Exception:
         pass
 
+def generar_respuesta_ia(mensajes_sistema, historial):
+    # Intento 1: Groq (Principal)
+    if groq_client:
+        try:
+            mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
+            chat = groq_client.chat.completions.create(
+                messages=mensajes,
+                model="llama-3.3-70b-versatile",
+                temperature=0.4,
+                max_tokens=700
+            )
+            return chat.choices[0].message.content
+        except Exception:
+            pass
+
+    # Intento 2: Google Gemini (Respaldo automático)
+    if gemini_client:
+        try:
+            conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
+            res = gemini_client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=conversacion,
+                config=types.GenerateContentConfig(
+                    system_instruction=mensajes_sistema,
+                    temperature=0.4,
+                    max_output_tokens=700
+                )
+            )
+            return res.text
+        except Exception:
+            pass
+
+    return "Hola, en este momento nuestro sistema está recibiendo muchas consultas. Por favor indícanos tu nombre y teléfono para que un asesor de Winer te contacte a la brevedad."
+
 def procesar_ia(user_id, canal, mensaje_usuario):
     if user_id not in historial_chats:
         historial_chats[user_id] = []
@@ -58,15 +96,7 @@ def procesar_ia(user_id, canal, mensaje_usuario):
     if any(p in mensaje_usuario.lower() for p in ["pedido", "orden", "rut", "win-", "estado", "entrega"]):
         info_pedidos = consultar_pedidos_sheets()
 
-    mensajes = [{"role": "system", "content": PROMPT_SISTEMA + info_pedidos}] + historial_chats[user_id]
-
-    chat_completion = client.chat.completions.create(
-        messages=mensajes,
-        model="llama-3.3-70b-versatile",
-        temperature=0.4,
-        max_tokens=700
-    )
-    respuesta = chat_completion.choices[0].message.content
+    respuesta = generar_respuesta_ia(PROMPT_SISTEMA + info_pedidos, historial_chats[user_id])
     historial_chats[user_id].append({"role": "assistant", "content": respuesta})
 
     crm_match = re.search(r"\[GUARDAR_CRM\|(.*?)\]", respuesta)
@@ -133,7 +163,7 @@ def webhook_whatsapp():
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Agente IA Winer Activo 24/7", 200
+    return "Agente IA Winer Activo 24/7 (Groq + Gemini)", 200
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))

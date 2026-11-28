@@ -34,10 +34,10 @@ def guardar_lead_sheets(canal, contacto, datos_str):
         return
     try:
         partes = datos_str.split("|")
-        nombre = partes[1].strip() if len(partes) > 1 else "Cliente"
-        comuna = partes[2].strip() if len(partes) > 2 else "Por definir"
-        detalle = partes[3].strip() if len(partes) > 3 else ""
-        monto = partes[4].strip() if len(partes) > 4 else "0"
+        nombre = partes.strip() if len(partes) > 1 else "Cliente"
+        comuna = partes.strip() if len(partes) > 2 else "Por definir"
+        detalle = partes.strip() if len(partes) > 3 else ""
+        monto = partes.strip() if len(partes) > 4 else "0"
         payload = {
             "canal": canal,
             "nombre": nombre,
@@ -57,7 +57,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
             mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
             chat = groq_client.chat.completions.create(
                 messages=mensajes,
-                model="llama-3.3-70b-versatile",
+                model="llama-3.1-8b-instant",
                 temperature=0.4,
                 max_tokens=700
             )
@@ -69,16 +69,23 @@ def generar_respuesta_ia(mensajes_sistema, historial):
     if GEMINI_API_KEY:
         try:
             conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
-            url = f"https://googleapis.com{GEMINI_API_KEY}"
-            res = requests.post(url, json={
-                "system_instruction": {"parts": [{"text": mensajes_sistema}]},
-                "contents": [{"parts": [{"text": conversacion}]}]
-            }, timeout=10)
+            base_gemini = "https://googleapis.com"
+            res = requests.post(
+                base_gemini,
+                params={"key": GEMINI_API_KEY},
+                json={
+                    "system_instruction": {"parts": [{"text": mensajes_sistema}]},
+                    "contents": [{"parts": [{"text": conversacion}]}]
+                },
+                timeout=10
+            )
             if res.status_code == 200:
                 datos = res.json()
                 candidato = next(iter(datos.get("candidates", [])))
                 parte = next(iter(candidato.get("content", {}).get("parts", [])))
                 return parte.get("text", "")
+            else:
+                print("Error Gemini HTTP:", res.text)
         except Exception as e:
             print("Error Gemini:", e)
 

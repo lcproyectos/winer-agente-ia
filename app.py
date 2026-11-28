@@ -69,13 +69,11 @@ def procesar_ia(user_id, canal, mensaje_usuario):
     respuesta = chat_completion.choices[0].message.content
     historial_chats[user_id].append({"role": "assistant", "content": respuesta})
 
-    # Detectar y procesar guardado en CRM
     crm_match = re.search(r"\[GUARDAR_CRM\|(.*?)\]", respuesta)
     if crm_match:
         guardar_lead_sheets(canal, user_id, "GUARDAR_CRM|" + crm_match.group(1))
         respuesta = re.sub(r"\[GUARDAR_CRM\|.*?\]", "", respuesta).strip()
 
-    # Detectar foto solicitada
     foto_url = None
     foto_match = re.search(r"\[FOTO:(ER80|ER70|SLIDE|COLORES)\]", respuesta)
     if foto_match:
@@ -85,7 +83,6 @@ def procesar_ia(user_id, canal, mensaje_usuario):
 
     return respuesta, foto_url
 
-# --- RUTA TELEGRAM ---
 @app.route("/telegram", methods=["POST"])
 def webhook_telegram():
     data = request.json
@@ -103,7 +100,6 @@ def webhook_telegram():
             })
     return "OK", 200
 
-# --- RUTA WHATSAPP CLOUD API ---
 @app.route("/whatsapp", methods=["GET", "POST"])
 def webhook_whatsapp():
     if request.method == "GET":

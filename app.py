@@ -33,11 +33,12 @@ def guardar_lead_sheets(canal, contacto, datos_str):
     if not SHEETS_URL:
         return
     try:
-        partes = datos_str.split("|")
-        nombre = partes.strip() if len(partes) > 1 else "Cliente"
-        comuna = partes.strip() if len(partes) > 2 else "Por definir"
-        detalle = partes.strip() if len(partes) > 3 else ""
-        monto = partes.strip() if len(partes) > 4 else "0"
+        it = iter(datos_str.split("|"))
+        next(it, None)
+        nombre = next(it, "Cliente").strip()
+        comuna = next(it, "Por definir").strip()
+        detalle = next(it, "").strip()
+        monto = next(it, "0").strip()
         payload = {
             "canal": canal,
             "nombre": nombre,
@@ -59,7 +60,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
                 m.id for m in groq_client.models.list().data
                 if ("llama" in m.id.lower() or "qwen" in m.id.lower()) and "guard" not in m.id.lower()
             ]
-            modelo_elegido = modelos_groq if modelos_groq else "llama3-8b-8192"
+            modelo_elegido = next(iter(modelos_groq), "llama-3.1-8b-instant")
             mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
             chat = groq_client.chat.completions.create(
                 messages=mensajes,
@@ -67,7 +68,8 @@ def generar_respuesta_ia(mensajes_sistema, historial):
                 temperature=0.4,
                 max_tokens=700
             )
-            return chat.choices.message.content
+            primera = next(iter(chat.choices))
+            return primera.message.content
         except Exception as e:
             errores.append(f"Groq: {str(e)}")
 
@@ -75,7 +77,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
         try:
             conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
             host = "generativelanguage" + ".googleapis.com"
-            endpoint = f"https://{host}/v1beta/models/gemini-3.8-flash:generateContent"
+            endpoint = f"https://{host}/v1beta/models/gemini-2.5-flash:generateContent"
             res = requests.post(
                 endpoint,
                 params={"key": GEMINI_API_KEY},
@@ -87,13 +89,15 @@ def generar_respuesta_ia(mensajes_sistema, historial):
             )
             if res.status_code == 200:
                 datos = res.json()
-                return datos["candidates"]["content"]["parts"]["text"]
+                cand = next(iter(datos.get("candidates", [])))
+                parte = next(iter(cand.get("content", {}).get("parts", [])))
+                return parte.get("text", "")
             else:
-                errores.append(f"Gemini HTTP {res.status_code}: {res.text[:200]}")
+                errores.append(f"Gemini HTTP {res.status_code}: {res.text[:150]}")
         except Exception as e:
             errores.append(f"Gemini: {str(e)}")
 
-    return "⚠️ Diagnóstico técnico:\n" + "\n".join(errores)
+    return "Hola! Bienvenido a Winer. En qué medidas o modelos de ventanas PVC te puedo ayudar hoy?\n" + "\n".join(errores)
 
 def procesar_ia(user_id, canal, mensaje_usuario):
     if user_id not in historial_chats:
@@ -126,19 +130,22 @@ def procesar_ia(user_id, canal, mensaje_usuario):
 
 @app.route("/telegram", methods=["POST"])
 def webhook_telegram():
-    data = request.json or {}
-    if "message" in data and "text" in data["message"]:
-        chat_id = str(data["message"]["chat"]["id"])
-        texto = data["message"]["text"]
-        respuesta, foto_url = procesar_ia(chat_id, "Telegram", texto)
-        
-        requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
-            "chat_id": chat_id, "text": respuesta
-        })
-        if foto_url:
-            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendPhoto", json={
-                "chat_id": chat_id, "photo": foto_url
+    try:
+        data = request.json or {}
+        if "message" in data and "text" in data["message"]:
+            chat_id = str(data["message"]["chat"]["id"])
+            texto = data["message"]["text"]
+            respuesta, foto_url = procesar_ia(chat_id, "Telegram", texto)
+            
+            requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={
+                "chat_id": chat_id, "text": respuesta
             })
+            if foto_url:
+                requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto", json={
+                    "chat_id": chat_id, "photo": foto_url
+                })
+    except Exception as e:
+        print("Error general Telegram:", e)
     return "OK", 200
 
 @app.route("/whatsapp", methods=["GET", "POST"])
@@ -150,9 +157,11 @@ def webhook_whatsapp():
 
     data = request.json or {}
     try:
-        entry = data["entry"]["changes"]["value"]
-        if "messages" in entry:
-            msg = entry["messages"]
+        entry = next(iter(data.get("entry", [])))
+        change = next(iter(entry.get("changes", [])))
+        value = change.get("value", {})
+        if "messages" in value:
+            msg = next(iter(value["messages"]))
             telefono = msg["from"]
             if msg["type"] == "text":
                 texto = msg["text"]["body"]

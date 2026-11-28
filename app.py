@@ -15,10 +15,24 @@ WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
 VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
 SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
 
-PDF_DIRECTO = "https://google.com"
+PDF_GITHUB_API = "https://github.com"
 
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 historial_chats = {}
+pdf_cache = None
+
+def obtener_pdf_bytes():
+    global pdf_cache
+    if pdf_cache:
+        return pdf_cache
+    try:
+        r = requests.get(PDF_GITHUB_API, headers={"Accept": "application/vnd.github.v3.raw"}, timeout=20)
+        if r.status_code == 200 and len(r.content) > 1000:
+            pdf_cache = r.content
+            return pdf_cache
+    except Exception as e:
+        print("Error obteniendo PDF:", e)
+    return None
 
 def consultar_pedidos_sheets():
     if not SHEETS_URL:
@@ -138,11 +152,13 @@ def webhook_telegram():
                 "chat_id": chat_id, "text": respuesta
             })
             if enviar_pdf:
-                requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument", json={
-                    "chat_id": chat_id,
-                    "document": PDF_DIRECTO,
-                    "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"
-                })
+                pdf_bytes = obtener_pdf_bytes()
+                if pdf_bytes:
+                    requests.post(
+                        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument",
+                        data={"chat_id": chat_id, "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"},
+                        files={"document": ("Catalogo_Winer_PVC.pdf", pdf_bytes, "application/pdf")}
+                    )
     except Exception as e:
         print("Error general Telegram:", e)
     return "OK", 200
@@ -166,23 +182,33 @@ def webhook_whatsapp():
                 texto = msg["text"]["body"]
                 respuesta, enviar_pdf = procesar_ia(telefono, "WhatsApp", texto)
                 
-                headers = {"Authorization": f"Bearer {WHATSAPP_TOKEN}", "Content-Type": "application/json"}
+                headers = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
                 url_wa = f"https://facebook.com{WHATSAPP_PHONE_ID}/messages"
                 
-                requests.post(url_wa, headers=headers, json={
+                requests.post(url_wa, headers={**headers, "Content-Type": "application/json"}, json={
                     "messaging_product": "whatsapp", "to": telefono, "type": "text", "text": {"body": respuesta}
                 })
                 if enviar_pdf:
-                    requests.post(url_wa, headers=headers, json={
-                        "messaging_product": "whatsapp",
-                        "to": telefono,
-                        "type": "document",
-                        "document": {
-                            "link": PDF_DIRECTO,
-                            "filename": "Catalogo_Winer_PVC.pdf",
-                            "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"
-                        }
-                    })
+                    pdf_bytes = obtener_pdf_bytes()
+                    if pdf_bytes:
+                        media_res = requests.post(
+                            f"https://facebook.com{WHATSAPP_PHONE_ID}/media",
+                            headers=headers,
+                            data={"messaging_product": "whatsapp"},
+                            files={"file": ("Catalogo_Winer_PVC.pdf", pdf_bytes, "application/pdf")}
+                        )
+                        media_id = media_res.json().get("id")
+                        if media_id:
+                            requests.post(url_wa, headers={**headers, "Content-Type": "application/json"}, json={
+                                "messaging_product": "whatsapp",
+                                "to": telefono,
+                                "type": "document",
+                                "document": {
+                                    "id": media_id,
+                                    "filename": "Catalogo_Winer_PVC.pdf",
+                                    "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"
+                                }
+                            })
     except Exception as e:
         print("Error WhatsApp:", e)
     return "OK", 200

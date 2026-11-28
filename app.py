@@ -34,10 +34,10 @@ def guardar_lead_sheets(canal, contacto, datos_str):
         return
     try:
         partes = datos_str.split("|")
-        nombre = partes[1].strip() if len(partes) > 1 else "Cliente"
-        comuna = partes[2].strip() if len(partes) > 2 else "Por definir"
-        detalle = partes[3].strip() if len(partes) > 3 else ""
-        monto = partes[4].strip() if len(partes) > 4 else "0"
+        nombre = partes.strip() if len(partes) > 1 else "Cliente"
+        comuna = partes.strip() if len(partes) > 2 else "Por definir"
+        detalle = partes.strip() if len(partes) > 3 else ""
+        monto = partes.strip() if len(partes) > 4 else "0"
         payload = {
             "canal": canal,
             "nombre": nombre,
@@ -55,8 +55,11 @@ def generar_respuesta_ia(mensajes_sistema, historial):
     errores = []
     if groq_client:
         try:
-            modelos_groq = [m.id for m in groq_client.models.list().data if "whisper" not in m.id and "guard" not in m.id]
-            modelo_elegido = modelos_groq[0] if modelos_groq else "llama-3.1-8b-instant"
+            modelos_groq = [
+                m.id for m in groq_client.models.list().data
+                if ("llama" in m.id.lower() or "qwen" in m.id.lower()) and "guard" not in m.id.lower()
+            ]
+            modelo_elegido = modelos_groq if modelos_groq else "llama3-8b-8192"
             mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
             chat = groq_client.chat.completions.create(
                 messages=mensajes,
@@ -64,7 +67,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
                 temperature=0.4,
                 max_tokens=700
             )
-            return chat.choices[0].message.content
+            return chat.choices.message.content
         except Exception as e:
             errores.append(f"Groq: {str(e)}")
 
@@ -72,7 +75,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
         try:
             conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
             host = "generativelanguage" + ".googleapis.com"
-            endpoint = f"https://{host}/v1beta/models/gemini-2.5-flash:generateContent"
+            endpoint = f"https://{host}/v1beta/models/gemini-3.8-flash:generateContent"
             res = requests.post(
                 endpoint,
                 params={"key": GEMINI_API_KEY},
@@ -84,7 +87,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
             )
             if res.status_code == 200:
                 datos = res.json()
-                return datos["candidates"][0]["content"]["parts"][0]["text"]
+                return datos["candidates"]["content"]["parts"]["text"]
             else:
                 errores.append(f"Gemini HTTP {res.status_code}: {res.text[:200]}")
         except Exception as e:
@@ -129,11 +132,11 @@ def webhook_telegram():
         texto = data["message"]["text"]
         respuesta, foto_url = procesar_ia(chat_id, "Telegram", texto)
         
-        requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={
+        requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
             "chat_id": chat_id, "text": respuesta
         })
         if foto_url:
-            requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto", json={
+            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendPhoto", json={
                 "chat_id": chat_id, "photo": foto_url
             })
     return "OK", 200
@@ -147,9 +150,9 @@ def webhook_whatsapp():
 
     data = request.json or {}
     try:
-        entry = data["entry"][0]["changes"][0]["value"]
+        entry = data["entry"]["changes"]["value"]
         if "messages" in entry:
-            msg = entry["messages"][0]
+            msg = entry["messages"]
             telefono = msg["from"]
             if msg["type"] == "text":
                 texto = msg["text"]["body"]

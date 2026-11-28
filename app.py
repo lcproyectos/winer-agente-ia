@@ -1,0 +1,143 @@
+import os
+import re
+import requests
+from flask import Flask, request
+from groq import Groq
+from conocimiento import PROMPT_SISTEMA, FOTOS_WINER
+
+app = Flask(__name__)
+
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
+WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN")
+WHATSAPP_PHONE_ID = os.environ.get("WHATSAPP_PHONE_ID")
+VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "winer2026")
+SHEETS_URL = os.environ.get("SHEETS_URL")
+
+client = Groq(api_key=GROQ_API_KEY)
+historial_chats = {}
+
+def consultar_pedidos_sheets():
+    if not SHEETS_URL:
+        return ""
+    try:
+        r = requests.get(SHEETS_URL, timeout=5)
+        if r.status_code == 200:
+            return f"\nBASE DE DATOS ACTUAL DE PEDIDOS (Orden, RUT, Cliente, Estado, Fecha): {r.text}"
+    except Exception:
+        pass
+    return ""
+
+def guardar_lead_sheets(canal, contacto, datos_str):
+    if not SHEETS_URL:
+        return
+    try:
+        partes = datos_str.split("|")
+        payload = {
+            "canal": canal,
+            "nombre": partes[1].strip() if len(partes) > 1 else "Cliente",
+            "contacto": contacto,
+            "comuna": partes[2].strip() if len(partes) > 2 else "Por definir",
+            "detalle": partes[3].strip() if len(partes) > 3 else "",
+            "monto": partes[4].strip() if len(partes) > 4 else "0",
+            "estado": "Visita Rectificación Agendada"
+        }
+        requests.post(SHEETS_URL, json=payload, timeout=5)
+    except Exception:
+        pass
+
+def procesar_ia(user_id, canal, mensaje_usuario):
+    if user_id not in historial_chats:
+        historial_chats[user_id] = []
+    
+    historial_chats[user_id].append({"role": "user", "content": mensaje_usuario})
+    if len(historial_chats[user_id]) > 8:
+        historial_chats[user_id] = historial_chats[user_id][-8:]
+
+    info_pedidos = ""
+    if any(p in mensaje_usuario.lower() for p in ["pedido", "orden", "rut", "win-", "estado", "entrega"]):
+        info_pedidos = consultar_pedidos_sheets()
+
+    mensajes = [{"role": "system", "content": PROMPT_SISTEMA + info_pedidos}] + historial_chats[user_id]
+
+    chat_completion = client.chat.completions.create(
+        messages=mensajes,
+        model="llama-3.3-70b-versatile",
+        temperature=0.4,
+        max_tokens=700
+    )
+    respuesta = chat_completion.choices[0].message.content
+    historial_chats[user_id].append({"role": "assistant", "content": respuesta})
+
+    # Detectar y procesar guardado en CRM
+    crm_match = re.search(r"\[GUARDAR_CRM\|(.*?)\]", respuesta)
+    if crm_match:
+        guardar_lead_sheets(canal, user_id, "GUARDAR_CRM|" + crm_match.group(1))
+        respuesta = re.sub(r"\[GUARDAR_CRM\|.*?\]", "", respuesta).strip()
+
+    # Detectar foto solicitada
+    foto_url = None
+    foto_match = re.search(r"\[FOTO:(ER80|ER70|SLIDE|COLORES)\]", respuesta)
+    if foto_match:
+        clave = foto_match.group(1)
+        foto_url = FOTOS_WINER.get(clave)
+        respuesta = re.sub(r"\[FOTO:.*?\]", "", respuesta).strip()
+
+    return respuesta, foto_url
+
+# --- RUTA TELEGRAM ---
+@app.route("/telegram", methods=["POST"])
+def webhook_telegram():
+    data = request.json
+    if "message" in data and "text" in data["message"]:
+        chat_id = str(data["message"]["chat"]["id"])
+        texto = data["message"]["text"]
+        respuesta, foto_url = procesar_ia(chat_id, "Telegram", texto)
+        
+        requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
+            "chat_id": chat_id, "text": respuesta
+        })
+        if foto_url:
+            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendPhoto", json={
+                "chat_id": chat_id, "photo": foto_url
+            })
+    return "OK", 200
+
+# --- RUTA WHATSAPP CLOUD API ---
+@app.route("/whatsapp", methods=["GET", "POST"])
+def webhook_whatsapp():
+    if request.method == "GET":
+        if request.args.get("hub.verify_token") == VERIFY_TOKEN:
+            return request.args.get("hub.challenge")
+        return "Token inválido", 403
+
+    data = request.json
+    try:
+        entry = data["entry"][0]["changes"][0]["value"]
+        if "messages" in entry:
+            msg = entry["messages"][0]
+            telefono = msg["from"]
+            if msg["type"] == "text":
+                texto = msg["text"]["body"]
+                respuesta, foto_url = procesar_ia(telefono, "WhatsApp", texto)
+                
+                headers = {"Authorization": f"Bearer {WHATSAPP_TOKEN}", "Content-Type": "application/json"}
+                url_wa = f"https://facebook.com{WHATSAPP_PHONE_ID}/messages"
+                
+                requests.post(url_wa, headers=headers, json={
+                    "messaging_product": "whatsapp", "to": telefono, "type": "text", "text": {"body": respuesta}
+                })
+                if foto_url:
+                    requests.post(url_wa, headers=headers, json={
+                        "messaging_product": "whatsapp", "to": telefono, "type": "image", "image": {"link": foto_url}
+                    })
+    except Exception:
+        pass
+    return "OK", 200
+
+@app.route("/", methods=["GET"])
+def home():
+    return "Agente IA Winer Activo 24/7", 200
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))

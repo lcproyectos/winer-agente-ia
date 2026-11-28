@@ -55,25 +55,27 @@ def generar_respuesta_ia(mensajes_sistema, historial):
     errores = []
     if groq_client:
         try:
+            modelos_groq = [m.id for m in groq_client.models.list().data if "whisper" not in m.id and "guard" not in m.id]
+            modelo_elegido = modelos_groq[0] if modelos_groq else "llama-3.1-8b-instant"
             mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
             chat = groq_client.chat.completions.create(
                 messages=mensajes,
-                model="llama-3.1-8b-instant",
+                model=modelo_elegido,
                 temperature=0.4,
                 max_tokens=700
             )
             return chat.choices[0].message.content
         except Exception as e:
             errores.append(f"Groq: {str(e)}")
-    else:
-        errores.append("Groq: Sin API Key")
 
     if GEMINI_API_KEY:
         try:
             conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
-            url = f"https://googleapis.com{GEMINI_API_KEY}"
+            host = "generativelanguage" + ".googleapis.com"
+            endpoint = f"https://{host}/v1beta/models/gemini-2.5-flash:generateContent"
             res = requests.post(
-                url,
+                endpoint,
+                params={"key": GEMINI_API_KEY},
                 json={
                     "system_instruction": {"parts": [{"text": mensajes_sistema}]},
                     "contents": [{"parts": [{"text": conversacion}]}]
@@ -87,8 +89,6 @@ def generar_respuesta_ia(mensajes_sistema, historial):
                 errores.append(f"Gemini HTTP {res.status_code}: {res.text[:200]}")
         except Exception as e:
             errores.append(f"Gemini: {str(e)}")
-    else:
-        errores.append("Gemini: Sin API Key")
 
     return "⚠️ Diagnóstico técnico:\n" + "\n".join(errores)
 

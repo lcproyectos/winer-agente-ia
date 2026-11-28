@@ -1,7 +1,4 @@
-import os
-import re
-import base64
-import requests
+import os, re, base64, requests
 from flask import Flask, request
 from groq import Groq
 
@@ -15,40 +12,20 @@ WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
 VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
 SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
 
-REPO_TREE_API = "https://github.com"
-DRIVE_LINK = "https://google.com"
+GH_API = "https://api." + "://github.com"
+DRIVE_URL = "https://drive." + "://google.com"
 
-PROMPT_SISTEMA = """
-Eres el Asesor Comercial y Técnico Oficial de WINER (marca fabricada por ERYAP Grup con estándares europeos e internacionales: IFT Rosenheim Alemania, ISO 9001:2015, ISO 14001:2015 y TSE).
-Responde siempre en español profesional, cercano, ordenado con viñetas (•) y emojis moderados, estilo WhatsApp ejecutivo.
-PROHIBIDO usar tablas con barras verticales (| --- |). Presenta siempre los cálculos y detalles en listas con viñetas limpias.
-
-CATÁLOGO TÉCNICO OFICIAL WINER (16 páginas):
-1. Serie ER 80 (Línea Premium 80 mm - Página 4): Perfiles de 80 mm (Marco ER 8001, Hoja ER 8003, Puerta ER 8004). Soporta vidrios dobles y triples de 24 mm a 50 mm.
-2. Serie ER 70 Super (Estándar Europeo 70 mm - Página 5): Perfiles de 70 mm (Marco ER 7010, Hoja ER 7013, Puerta ER 7014). Junquillos de 4 mm a 38 mm.
-3. Serie ER 60 (Estándar y 3 Cámaras - 60 mm - Páginas 6 y 7): Perfiles de 60 mm (Marco ER 6001 / ER 6018, Hoja ER 6004 / ER 6020).
-4. Sistema Sürme-Sliding (Corredera Tradicional - Páginas 8 y 9): Rieles dobles y triples con opción de mosquitero integrado.
-5. Sistema Slide-Tech (Corredera Aislada Alta Gama - Páginas 11 a 13): Marco de 150 mm (S-1039) y hoja de 77 mm (S-1040). Movimiento paralelo de 8 mm, certificado IFT Rosenheim Alemania, ahorra hasta 50% en climatización.
-6. Carta Oficial de 12 Colores y Foliados Winer (Página 14): Blanco, Beige, Plata, Gris Carbón, Gris Antracita, Negro, Negro Jet, Visón, Roble Antiguo, Roble Dorado, Nogal y Caoba.
-
-PRECIOS BASE REFERENCIALES (+ IVA por m² con Termopanel):
-- Ventana Corredera (Sürme-Sliding / ER 60) Blanco: $145.000 / m²
-- Corredera Aislada Slide-Tech Blanco: $195.000 / m²
-- Ventana Proyectante (ER 70 Super) Blanco: $185.000 / m²
-- Ventana Oscilobatiente (ER 70 Super / ER 80) Blanco: $210.000 / m²
-- Puerta de Terraza PVC Blanco: $230.000 / m²
-- Recargo Color Foliado (Roble Dorado, Nogal, Antracita, Negro Jet, etc.): +20%
-- Recargo Cristal Antiruido (Termopanel Laminado Acústico): +25%
-
-INSTRUCCIÓN PARA CATÁLOGO Y FOTOS:
-NUNCA digas "no puedo adjuntar archivos". Si el cliente pide fotos, modelos, perfiles, colores o el catálogo PDF, dile directamente: "Aquí tienes nuestro Catálogo Técnico Oficial WINER adjunto en este chat" e indícale la página correspondiente, agregando AL FINAL: [ENVIAR_CATALOGO]
-
-TUS 4 ROLES:
-1. COTIZADOR Y VENTAS: Verifica apertura, medidas (ancho x alto en cm o m) y color. Mínimo cobrable 1 m² por ventana. Entrega desglose en viñetas + Total Referencial + IVA aclarando que está sujeto a rectificación técnica en obra. Al recibir Nombre y Comuna para visita, agrega AL FINAL: [GUARDAR_CRM|Nombre|Comuna|Detalle resumen|Monto numérico]
-2. CUBICACIONES B2B (+10 ventanas): Calcula totales y pide Nombre, Empresa, Correo y Teléfono.
-3. POSTVENTA / PEDIDOS: Si consulta por N° de Orden (ej. WIN-101) o RUT, revisa la base de pedidos e infórmale.
-4. MODO TALLER: Responde consultas técnicas de planta con los códigos exactos del catálogo.
-"""
+PROMPT_SISTEMA = """Eres el Asesor Oficial de WINER (ERYAP Grup, certificado IFT Rosenheim Alemania, ISO 9001). Responde en español cercano, con viñetas (•) y emojis moderados. PROHIBIDO usar tablas con barras (|).
+CATÁLOGO WINER (16 págs):
+• Serie ER 80 (80mm, Pág 4): Marco ER 8001, Hoja ER 8003, vidrios 24-50mm.
+• Serie ER 70 Super (70mm, Pág 5): Marco ER 7010, Hoja ER 7013, junquillos 4-38mm.
+• Serie ER 60 (60mm, Págs 6-7): Marco ER 6001/6018, Hoja ER 6004/6020.
+• Sürme-Sliding (Corredera, Págs 8-9): Rieles dobles/triples con opción mosquitero.
+• Slide-Tech (Corredera Aislada, Págs 11-13): Marco 150mm (S-1039), Hoja 77mm (S-1040), ahorro 50% climatización.
+• 12 Colores (Pág 14): Blanco, Beige, Plata, Gris Carbón, Gris Antracita, Negro, Negro Jet, Visón, Roble Antiguo, Roble Dorado, Nogal, Caoba.
+PRECIOS REFERENCIALES (+ IVA por m² Termopanel): Corredera $145.000 | Slide-Tech $195.000 | Proyectante $185.000 | Oscilobatiente $210.000 | Puerta Terraza $230.000 | Foliado color +20% | Cristal Antiruido +25%.
+CATÁLOGO/FOTOS: NUNCA digas "no puedo adjuntar archivos". Si piden fotos, modelos, colores o catálogo PDF, di: "Aquí tienes nuestro Catálogo Técnico Oficial WINER adjunto en este chat" e indica la página, terminando con: [ENVIAR_CATALOGO]
+ROLES: 1) Cotizador: pide apertura, medidas (cm/m) y color; mínimo 1 m² por ventana; aclara que el valor es referencial sujeto a rectificación en obra. Si dan Nombre y Comuna para visita, termina con: [GUARDAR_CRM|Nombre|Comuna|Detalle|Monto] 2) B2B (+10 ventanas): pide Nombre, Empresa, Correo y Teléfono. 3) Postventa: consulta base de pedidos por Orden (WIN-101) o RUT. 4) Modo Taller: responde con códigos exactos."""
 
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 historial_chats = {}
@@ -59,18 +36,16 @@ def obtener_pdf_bytes():
     if pdf_cache:
         return pdf_cache
     try:
-        tree_res = requests.get(REPO_TREE_API, timeout=10)
-        if tree_res.status_code == 200:
-            for item in tree_res.json().get("tree", []):
+        r = requests.get(GH_API, timeout=10)
+        if r.status_code == 200:
+            for item in r.json().get("tree", []):
                 if item.get("path", "").lower().endswith(".pdf"):
-                    blob_url = item.get("url")
-                    blob_res = requests.get(blob_url, timeout=20)
-                    if blob_res.status_code == 200:
-                        contenido_b64 = blob_res.json().get("content", "")
-                        pdf_cache = base64.b64decode(contenido_b64)
+                    b = requests.get(item.get("url"), timeout=20)
+                    if b.status_code == 200:
+                        pdf_cache = base64.b64decode(b.json().get("content", ""))
                         return pdf_cache
     except Exception as e:
-        print("Error obteniendo PDF:", e)
+        print("Error PDF:", e)
     return None
 
 def consultar_pedidos_sheets():
@@ -79,7 +54,7 @@ def consultar_pedidos_sheets():
     try:
         r = requests.get(SHEETS_URL, timeout=5)
         if r.status_code == 200:
-            return f"\nBASE DE DATOS ACTUAL DE PEDIDOS: {r.text}"
+            return f"\nPEDIDOS: {r.text}"
     except Exception:
         pass
     return ""
@@ -90,17 +65,13 @@ def guardar_lead_sheets(canal, contacto, datos_str):
     try:
         it = iter(datos_str.split("|"))
         next(it, None)
-        nombre = next(it, "Cliente").strip()
-        comuna = next(it, "Por definir").strip()
-        detalle = next(it, "").strip()
-        monto = next(it, "0").strip()
         payload = {
             "canal": canal,
-            "nombre": nombre,
+            "nombre": next(it, "Cliente").strip(),
             "contacto": contacto,
-            "comuna": comuna,
-            "detalle": detalle,
-            "monto": monto,
+            "comuna": next(it, "Por definir").strip(),
+            "detalle": next(it, "").strip(),
+            "monto": next(it, "0").strip(),
             "estado": "Visita Rectificación Agendada"
         }
         requests.post(SHEETS_URL, json=payload, timeout=5)
@@ -110,157 +81,91 @@ def guardar_lead_sheets(canal, contacto, datos_str):
 def generar_respuesta_ia(mensajes_sistema, historial):
     if groq_client:
         try:
-            modelos_groq = [
-                m.id for m in groq_client.models.list().data
-                if ("llama" in m.id.lower() or "qwen" in m.id.lower()) and "guard" not in m.id.lower()
-            ]
-            modelo_elegido = next(iter(modelos_groq), "llama-3.1-8b-instant")
-            mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
+            mods = [m.id for m in groq_client.models.list().data if ("llama" in m.id.lower() or "qwen" in m.id.lower()) and "guard" not in m.id.lower()]
             chat = groq_client.chat.completions.create(
-                messages=mensajes,
-                model=modelo_elegido,
+                messages=[{"role": "system", "content": mensajes_sistema}] + historial,
+                model=next(iter(mods), "llama-3.1-8b-instant"),
                 temperature=0.4,
                 max_tokens=700
             )
-            primera = next(iter(chat.choices))
-            return primera.message.content
+            return next(iter(chat.choices)).message.content
         except Exception as e:
             print("Error Groq:", e)
-
     if GEMINI_API_KEY:
         try:
-            conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
-            host = "generativelanguage" + ".googleapis.com"
-            endpoint = f"https://{host}/v1beta/models/gemini-2.5-flash:generateContent"
-            res = requests.post(
-                endpoint,
-                params={"key": GEMINI_API_KEY},
-                json={
-                    "system_instruction": {"parts": [{"text": mensajes_sistema}]},
-                    "contents": [{"parts": [{"text": conversacion}]}]
-                },
-                timeout=12
-            )
+            conv = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
+            url = "https://generativelanguage" + "://"
+            res = requests.post(url, params={"key": GEMINI_API_KEY}, json={"system_instruction": {"parts": [{"text": mensajes_sistema}]}, "contents": [{"parts": [{"text": conv}]}]}, timeout=12)
             if res.status_code == 200:
-                datos = res.json()
-                cand = next(iter(datos.get("candidates", [])))
-                parte = next(iter(cand.get("content", {}).get("parts", [])))
-                return parte.get("text", "")
+                cand = next(iter(res.json().get("candidates", [])))
+                return next(iter(cand.get("content", {}).get("parts", []))).get("text", "")
         except Exception as e:
             print("Error Gemini:", e)
-
     return "¡Hola! 👋 Bienvenido a Winer. ¿En qué medidas o modelos de ventanas PVC te puedo ayudar hoy?"
 
 def procesar_ia(user_id, canal, mensaje_usuario):
-    if user_id not in historial_chats:
-        historial_chats[user_id] = []
-    
-    historial_chats[user_id].append({"role": "user", "content": mensaje_usuario})
-    if len(historial_chats[user_id]) > 8:
-        historial_chats[user_id] = historial_chats[user_id][-8:]
-
-    info_pedidos = ""
-    if any(p in mensaje_usuario.lower() for p in ["pedido", "orden", "rut", "win-", "estado", "entrega"]):
-        info_pedidos = consultar_pedidos_sheets()
-
-    respuesta = generar_respuesta_ia(PROMPT_SISTEMA + info_pedidos, historial_chats[user_id])
-    historial_chats[user_id].append({"role": "assistant", "content": respuesta})
-
-    crm_match = re.search(r"\[GUARDAR_CRM\|(.*?)\]", respuesta)
-    if crm_match:
-        guardar_lead_sheets(canal, user_id, "GUARDAR_CRM|" + crm_match.group(1))
-        respuesta = re.sub(r"\[GUARDAR_CRM\|.*?\]", "", respuesta).strip()
-
-    palabras_clave_pdf = ["catalogo", "catálogo", "pdf", "documento", "foto", "fotos", "imagen", "imagenes", "imágenes", "muestrame", "muéstrame", "ver modelos", "colores"]
-    pidio_visual = any(p in mensaje_usuario.lower() for p in palabras_clave_pdf)
-    enviar_pdf = pidio_visual or ("[ENVIAR_CATALOGO]" in respuesta)
-    respuesta = respuesta.replace("[ENVIAR_CATALOGO]", "").strip()
-
-    return respuesta, enviar_pdf
+    historial_chats.setdefault(user_id, []).append({"role": "user", "content": mensaje_usuario})
+    historial_chats[user_id] = historial_chats[user_id][-8:]
+    info = consultar_pedidos_sheets() if any(p in mensaje_usuario.lower() for p in ["pedido", "orden", "rut", "win-", "estado", "entrega"]) else ""
+    resp = generar_respuesta_ia(PROMPT_SISTEMA + info, historial_chats[user_id])
+    historial_chats[user_id].append({"role": "assistant", "content": resp})
+    crm = re.search(r"\[GUARDAR_CRM\|(.*?)\]", resp)
+    if crm:
+        guardar_lead_sheets(canal, user_id, "GUARDAR_CRM|" + crm.group(1))
+        resp = re.sub(r"\[GUARDAR_CRM\|.*?\]", "", resp).strip()
+    claves = ["catalogo", "catálogo", "pdf", "documento", "foto", "fotos", "imagen", "imagenes", "muestrame", "muéstrame", "colores"]
+    enviar_pdf = any(p in mensaje_usuario.lower() for p in claves) or ("[ENVIAR_CATALOGO]" in resp)
+    resp = resp.replace("[ENVIAR_CATALOGO]", "").strip()
+    return resp, enviar_pdf
 
 @app.route("/telegram", methods=["POST"])
 def webhook_telegram():
     try:
         data = request.json or {}
         if "message" in data and "text" in data["message"]:
-            chat_id = str(data["message"]["chat"]["id"])
-            texto = data["message"]["text"]
-            respuesta, enviar_pdf = procesar_ia(chat_id, "Telegram", texto)
-            
-            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
-                "chat_id": chat_id, "text": respuesta
-            })
-            if enviar_pdf:
-                pdf_bytes = obtener_pdf_bytes()
-                if pdf_bytes:
-                    requests.post(
-                        f"https://telegram.org{TELEGRAM_TOKEN}/sendDocument",
-                        data={"chat_id": chat_id, "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"},
-                        files={"document": ("Catalogo_Winer_PVC.pdf", pdf_bytes, "application/pdf")}
-                    )
+            cid = str(data["message"]["chat"]["id"])
+            resp, pdf = procesar_ia(cid, "Telegram", data["message"]["text"])
+            requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": resp})
+            if pdf:
+                b = obtener_pdf_bytes()
+                if b:
+                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument", data={"chat_id": cid, "caption": "📘 Catálogo Oficial WINER (16 Págs)"}, files={"document": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")})
                 else:
-                    requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={
-                        "chat_id": chat_id,
-"text": f"📄 Puedes descargar nuestro Catálogo Oficial aquí: {DRIVE_LINK}"
-})
-except Exception as e:
-print("Error general Telegram:", e)
-return "OK", 200
+                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": f"📄 Descarga nuestro Catálogo Oficial aquí: {DRIVE_URL}"})
+    except Exception as e:
+        print("Error TG:", e)
+    return "OK", 200
+
 @app.route("/whatsapp", methods=["GET", "POST"])
 def webhook_whatsapp():
-if request.method == "GET":
-if request.args.get("hub.verify_token") == VERIFY_TOKEN:
-return request.args.get("hub.challenge")
-return "Token inválido", 403
-data = request.json or {}
-try:
-entry = next(iter(data.get("entry", [])))
-change = next(iter(entry.get("changes", [])))
-value = change.get("value", {})
-if "messages" in value:
-msg = next(iter(value["messages"]))
-telefono = msg["from"]
-if msg["type"] == "text":
-texto = msg["text"]["body"]
-respuesta, enviar_pdf = procesar_ia(telefono, "WhatsApp", texto)
-headers = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
-url_wa = f"facebook.com{WHATSAPP_PHONE_ID}/messages"
-requests.post(url_wa, headers={**headers, "Content-Type": "application/json"}, json={
-"messaging_product": "whatsapp", "to": telefono, "type": "text", "text": {"body": respuesta}
-})
-if enviar_pdf:
-pdf_bytes = obtener_pdf_bytes()
-if pdf_bytes:
-media_res = requests.post(
-f"facebook.com{WHATSAPP_PHONE_ID}/media",
-headers=headers,
-data={"messaging_product": "whatsapp"},
-files={"file": ("Catalogo_Winer_PVC.pdf", pdf_bytes, "application/pdf")}
-)
-media_id = media_res.json().get("id")
-if media_id:
-requests.post(url_wa, headers={**headers, "Content-Type": "application/json"}, json={
-"messaging_product": "whatsapp",
-"to": telefono,
-"type": "document",
-"document": {
-"id": media_id,
-"filename": "Catalogo_Winer_PVC.pdf",
-"caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"
-}
-})
-else:
-requests.post(url_wa, headers={**headers, "Content-Type": "application/json"}, json={
-"messaging_product": "whatsapp",
-"to": telefono,
-"type": "text",
-"text": {"body": f"📄 Descarga aquí nuestro Catálogo Oficial de Sistemas de PVC Winer: {DRIVE_LINK}"}
-})
-except Exception as e:
-print("Error WhatsApp:", e)
-return "OK", 200
+    if request.method == "GET":
+        return request.args.get("hub.challenge") if request.args.get("hub.verify_token") == VERIFY_TOKEN else ("Token inválido", 403)
+    try:
+        data = request.json or {}
+        val = next(iter(next(iter(data.get("entry", []))).get("changes", []))).get("value", {})
+        if "messages" in val:
+            msg = next(iter(val["messages"]))
+            tel = msg["from"]
+            if msg["type"] == "text":
+                resp, pdf = procesar_ia(tel, "WhatsApp", msg["text"]["body"])
+                hdr = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
+                url_wa = f"https://facebook.com{WHATSAPP_PHONE_ID}/messages"
+                requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "text", "text": {"body": resp}})
+                if pdf:
+                    b = obtener_pdf_bytes()
+                    if b:
+                        m = requests.post(f"https://facebook.com{WHATSAPP_PHONE_ID}/media", headers=hdr, data={"messaging_product": "whatsapp"}, files={"file": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")}).json().get("id")
+                        if m:
+                            requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "document", "document": {"id": m, "filename": "Catalogo_Winer_PVC.pdf", "caption": "📘 Catálogo Oficial WINER"}})
+                    else:
+                        requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "text", "text": {"body": f"📄 Catálogo Oficial WINER: {DRIVE_URL}"}})
+    except Exception as e:
+        print("Error WA:", e)
+    return "OK", 200
+
 @app.route("/", methods=["GET"])
 def home():
-return "Agente IA Winer Activo 24/7 (Groq + Gemini)", 200
-if name == "main":
-app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+    return "Agente IA Winer Activo 24/7", 200
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))

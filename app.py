@@ -3,8 +3,6 @@ import re
 import requests
 from flask import Flask, request
 from groq import Groq
-from google import genai
-from google.genai import types
 from conocimiento import PROMPT_SISTEMA, FOTOS_WINER
 
 app = Flask(__name__)
@@ -18,7 +16,6 @@ VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "winer2026")
 SHEETS_URL = os.environ.get("SHEETS_URL")
 
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
-gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 historial_chats = {}
 
 def consultar_pedidos_sheets():
@@ -51,7 +48,6 @@ def guardar_lead_sheets(canal, contacto, datos_str):
         pass
 
 def generar_respuesta_ia(mensajes_sistema, historial):
-    # Intento 1: Groq (Principal)
     if groq_client:
         try:
             mensajes = [{"role": "system", "content": mensajes_sistema}] + historial
@@ -62,25 +58,21 @@ def generar_respuesta_ia(mensajes_sistema, historial):
                 max_tokens=700
             )
             return chat.choices[0].message.content
-        except Exception:
-            pass
+        except Exception as e:
+            print("Error Groq:", e)
 
-    # Intento 2: Google Gemini (Respaldo automático)
-    if gemini_client:
+    if GEMINI_API_KEY:
         try:
             conversacion = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
-            res = gemini_client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=conversacion,
-                config=types.GenerateContentConfig(
-                    system_instruction=mensajes_sistema,
-                    temperature=0.4,
-                    max_output_tokens=700
-                )
-            )
-            return res.text
-        except Exception:
-            pass
+            url = f"https://googleapis.com{GEMINI_API_KEY}"
+            res = requests.post(url, json={
+                "system_instruction": {"parts": [{"text": mensajes_sistema}]},
+                "contents": [{"parts": [{"text": conversacion}]}]
+            }, timeout=10)
+            if res.status_code == 200:
+                return res.json()["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception as e:
+            print("Error Gemini:", e)
 
     return "Hola, en este momento nuestro sistema está recibiendo muchas consultas. Por favor indícanos tu nombre y teléfono para que un asesor de Winer te contacte a la brevedad."
 

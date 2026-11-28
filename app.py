@@ -3,7 +3,7 @@ import re
 import requests
 from flask import Flask, request
 from groq import Groq
-from conocimiento import PROMPT_SISTEMA, CATALOGO_PDF_URL
+from conocimiento import PROMPT_SISTEMA
 
 app = Flask(__name__)
 
@@ -14,6 +14,8 @@ WHATSAPP_TOKEN = (os.environ.get("WHATSAPP_TOKEN") or "").strip()
 WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
 VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
 SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
+
+PDF_DIRECTO = "https://google.com"
 
 groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 historial_chats = {}
@@ -116,10 +118,10 @@ def procesar_ia(user_id, canal, mensaje_usuario):
         guardar_lead_sheets(canal, user_id, "GUARDAR_CRM|" + crm_match.group(1))
         respuesta = re.sub(r"\[GUARDAR_CRM\|.*?\]", "", respuesta).strip()
 
-    enviar_pdf = False
-    if "[ENVIAR_CATALOGO]" in respuesta:
-        enviar_pdf = True
-        respuesta = respuesta.replace("[ENVIAR_CATALOGO]", "").strip()
+    palabras_clave_pdf = ["catalogo", "catálogo", "foto", "fotos", "imagen", "imagenes", "imágenes", "muestrame", "muéstrame", "ver modelos", "colores"]
+    pidio_visual = any(p in mensaje_usuario.lower() for p in palabras_clave_pdf)
+    enviar_pdf = pidio_visual or ("[ENVIAR_CATALOGO]" in respuesta)
+    respuesta = respuesta.replace("[ENVIAR_CATALOGO]", "").strip()
 
     return respuesta, enviar_pdf
 
@@ -136,13 +138,11 @@ def webhook_telegram():
                 "chat_id": chat_id, "text": respuesta
             })
             if enviar_pdf:
-                pdf_resp = requests.get(CATALOGO_PDF_URL, timeout=15)
-                if pdf_resp.status_code == 200:
-                    requests.post(
-                        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument",
-                        data={"chat_id": chat_id, "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer"},
-                        files={"document": ("Catalogo_Winer_PVC.pdf", pdf_resp.content, "application/pdf")}
-                    )
+                requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument", json={
+                    "chat_id": chat_id,
+                    "document": PDF_DIRECTO,
+                    "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"
+                })
     except Exception as e:
         print("Error general Telegram:", e)
     return "OK", 200
@@ -178,9 +178,9 @@ def webhook_whatsapp():
                         "to": telefono,
                         "type": "document",
                         "document": {
-                            "link": CATALOGO_PDF_URL,
+                            "link": PDF_DIRECTO,
                             "filename": "Catalogo_Winer_PVC.pdf",
-                            "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer"
+                            "caption": "📘 Catálogo Oficial de Sistemas de PVC Winer (16 Páginas)"
                         }
                     })
     except Exception as e:

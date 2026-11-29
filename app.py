@@ -11,6 +11,8 @@ SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
 
 GH_API = "".join(["https://", "api.", "github", ".com/repos/lcproyectos/winer-agente-ia/git/trees/main"])
 DRIVE_URL = "".join(["https://", "drive.", "google", ".com/file/d/1oJeL_M9UJk9HdAJyICChiSfZTlWcZJi6/view?usp=sharing"])
+TG_API = "".join(["https://", "api.", "telegram", ".org/bot", TELEGRAM_TOKEN])
+GEMINI_API = "".join(["https://", "generativelanguage", ".googleapis", ".com/v1beta/models/gemini-2.5-flash:generateContent"])
 
 PROMPT_SISTEMA = """Eres el Asesor Oficial de WINER (ERYAP Grup, certificado IFT Rosenheim Alemania, ISO 9001). Responde en español cercano, con viñetas (•) y emojis moderados. PROHIBIDO usar tablas con barras (|).
 CATÁLOGO WINER (16 págs):
@@ -91,8 +93,7 @@ def generar_respuesta_ia(mensajes_sistema, historial):
     if GEMINI_API_KEY:
         try:
             conv = "\n".join([f"{m['role']}: {m['content']}" for m in historial])
-            url = "".join(["https://", "generativelanguage", ".googleapis", ".com/v1beta/models/gemini-2.5-flash:generateContent"])
-            res = requests.post(url, params={"key": GEMINI_API_KEY}, json={"system_instruction": {"parts": [{"text": mensajes_sistema}]}, "contents": [{"parts": [{"text": conv}]}]}, timeout=12)
+            res = requests.post(GEMINI_API, params={"key": GEMINI_API_KEY}, json={"system_instruction": {"parts": [{"text": mensajes_sistema}]}, "contents": [{"parts": [{"text": conv}]}]}, timeout=12)
             if res.status_code == 200:
                 cand = next(iter(res.json().get("candidates", [])))
                 return next(iter(cand.get("content", {}).get("parts", []))).get("text", "")
@@ -129,13 +130,13 @@ def webhook_telegram():
         if "message" in data and "text" in data["message"]:
             cid = str(data["message"]["chat"]["id"])
             resp, pdf = procesar_ia(cid, "Telegram", data["message"]["text"])
-            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": resp})
+            requests.post(f"{TG_API}/sendMessage", json={"chat_id": cid, "text": resp})
             if pdf:
                 b = obtener_pdf_bytes()
                 if b:
-                    requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendDocument", data={"chat_id": cid, "caption": "📘 Catálogo Oficial WINER (16 Págs)"}, files={"document": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")})
+                    requests.post(f"{TG_API}/sendDocument", data={"chat_id": cid, "caption": "📘 Catálogo Oficial WINER (16 Págs)"}, files={"document": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")})
                 else:
-                    requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": f"📄 Descarga nuestro Catálogo Oficial aquí: {DRIVE_URL}"})
+                    requests.post(f"{TG_API}/sendMessage", json={"chat_id": cid, "text": f"📄 Descarga nuestro Catálogo Oficial aquí: {DRIVE_URL}"})
     except Exception as e:
         print("Error TG:", e)
     return "OK", 200

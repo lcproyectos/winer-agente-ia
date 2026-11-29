@@ -7,9 +7,6 @@ app = Flask(__name__)
 GROQ_API_KEY = (os.environ.get("GROQ_API_KEY") or "").strip()
 GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY") or "").strip()
 TELEGRAM_TOKEN = (os.environ.get("TELEGRAM_TOKEN") or "").strip()
-WHATSAPP_TOKEN = (os.environ.get("WHATSAPP_TOKEN") or "").strip()
-WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
-VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
 SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
 
 GH_API = "".join(["https://", "api.", "github", ".com/repos/lcproyectos/winer-agente-ia/git/trees/main"])
@@ -125,13 +122,13 @@ def webhook_telegram():
         if "message" in data and "text" in data["message"]:
             cid = str(data["message"]["chat"]["id"])
             resp, pdf = procesar_ia(cid, "Telegram", data["message"]["text"])
-            requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": resp})
+            requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": resp})
             if pdf:
                 b = obtener_pdf_bytes()
                 if b:
-                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument", data={"chat_id": cid, "caption": "📘 Catálogo Oficial WINER (16 Págs)"}, files={"document": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")})
+                    requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendDocument", data={"chat_id": cid, "caption": "📘 Catálogo Oficial WINER (16 Págs)"}, files={"document": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")})
                 else:
-                    requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": f"📄 Descarga nuestro Catálogo Oficial aquí: {DRIVE_URL}"})
+                    requests.post(f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": cid, "text": f"📄 Descarga nuestro Catálogo Oficial aquí: {DRIVE_URL}"})
     except Exception as e:
         print("Error TG:", e)
     return "OK", 200
@@ -152,34 +149,9 @@ def webhook_whatsauto():
         print("Error WhatsAuto:", e)
         return {"reply": ""}, 200
 
-@app.route("/whatsapp", methods=["GET", "POST"])
-def webhook_whatsapp():
-    if request.method == "GET":
-        return request.args.get("hub.challenge") if request.args.get("hub.verify_token") == VERIFY_TOKEN else ("Token inválido", 403)
-    try:
-        data = request.json or {}
-        val = next(iter(next(iter(data.get("entry", []))).get("changes", []))).get("value", {})
-        if "messages" in val:
-            msg = next(iter(val["messages"]))
-            tel = msg["from"]
-            if msg["type"] == "text":
-                resp, pdf = procesar_ia(tel, "WhatsApp", msg["text"]["body"])
-                hdr = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
-                url_wa = f"https://facebook.com{WHATSAPP_PHONE_ID}/messages"
-                requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "text", "text": {"body": resp}})
-                if pdf:
-                    b = obtener_pdf_bytes()
-                    if b:
-                        m = requests.post(f"https://facebook.com{WHATSAPP_PHONE_ID}/media", headers=hdr, data={"messaging_product": "whatsapp"}, files={"file": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")}).json().get("id")
-                        if m:
-                            requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "document", "document": {"id": m, "filename": "Catalogo_Winer_PVC.pdf", "caption": "📘 Catálogo Oficial WINER"}})
-                    else:
-requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "text", "text": {"body": f"📄 Catálogo Oficial WINER: {DRIVE_URL}"}})
-except Exception as e:
-print("Error Meta WA:", e)
-return "OK", 200
 @app.route("/", methods=["GET"])
 def home():
-return "Agente IA Winer Activo 24/7 (Telegram + WhatsApp)", 200
-if name == "main":
-app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+    return "Agente IA Winer Activo 24/7 (Telegram + WhatsAuto)", 200
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))

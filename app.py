@@ -1,5 +1,5 @@
 import os, re, base64, requests
-from flask import Flask, request
+from flask import Flask, request, make_response
 from groq import Groq
 
 app = Flask(__name__)
@@ -115,6 +115,13 @@ def procesar_ia(user_id, canal, mensaje_usuario):
     resp = resp.replace("[ENVIAR_CATALOGO]", "").strip()
     return resp, enviar_pdf
 
+@app.after_request
+def agregar_cors(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return response
+
 @app.route("/telegram", methods=["POST"])
 def webhook_telegram():
     try:
@@ -133,10 +140,12 @@ def webhook_telegram():
         print("Error TG:", e)
     return "OK", 200
 
-@app.route("/whatsauto", methods=["POST"])
+@app.route("/whatsauto", methods=["POST", "OPTIONS"])
 def webhook_whatsauto():
+    if request.method == "OPTIONS":
+        return make_response("", 200)
     try:
-        data = request.form or request.json or {}
+        data = request.json or request.form or {}
         remitente = str(data.get("sender") or "Cliente_WA").strip()
         texto = str(data.get("message") or "").strip()
         if not texto:
@@ -151,7 +160,7 @@ def webhook_whatsauto():
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Agente IA Winer Activo 24/7 (Telegram + WhatsAuto)", 200
+    return "Agente IA Winer Activo 24/7 (Telegram + WhatsApp Web)", 200
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))

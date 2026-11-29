@@ -165,6 +165,22 @@ def webhook_waha():
         print("Error WAHA:", e)
     return "OK", 200
 
+@app.route("/macrodroid", methods=["POST"])
+def webhook_macrodroid():
+    try:
+        data = request.json or request.form or {}
+        remitente = str(data.get("sender") or "Cliente_WA").strip()
+        texto = str(data.get("message") or "").strip()
+        if not texto or remitente.lower() in ["tú", "you", "whatsapp", "whatsapp business"]:
+            return "", 200
+
+        resp, pdf = procesar_ia(remitente, "WhatsApp", texto)
+        if pdf:
+            resp = resp + f"\n\n📘 Descarga aquí nuestro Catálogo Técnico Oficial WINER (16 Págs):\n{DRIVE_URL}"
+        return resp, 200, {"Content-Type": "text/plain; charset=utf-8"}
+    except Exception as e:
+        print("Error MacroDroid:", e)
+        return "", 200
 @app.route("/", methods=["GET"])
 def home():
     return "Agente IA Winer Activo 24/7 (Telegram + WhatsApp)", 200

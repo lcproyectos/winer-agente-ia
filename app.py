@@ -11,8 +11,6 @@ WHATSAPP_TOKEN = (os.environ.get("WHATSAPP_TOKEN") or "").strip()
 WHATSAPP_PHONE_ID = (os.environ.get("WHATSAPP_PHONE_ID") or "").strip()
 VERIFY_TOKEN = (os.environ.get("VERIFY_TOKEN") or "winer2026").strip()
 SHEETS_URL = (os.environ.get("SHEETS_URL") or "").strip()
-WAHA_URL = (os.environ.get("WAHA_URL") or "").strip().rstrip("/")
-WAHA_KEY = (os.environ.get("WAHA_KEY") or "winer2026").strip()
 
 GH_API = "".join(["https://", "api.", "github", ".com/repos/lcproyectos/winer-agente-ia/git/trees/main"])
 DRIVE_URL = "".join(["https://", "drive.", "google", ".com/file/d/1oJeL_M9UJk9HdAJyICChiSfZTlWcZJi6/view?usp=sharing"])
@@ -138,52 +136,50 @@ def webhook_telegram():
         print("Error TG:", e)
     return "OK", 200
 
-@app.route("/waha", methods=["POST"])
-def webhook_waha():
+@app.route("/whatsauto", methods=["POST"])
+def webhook_whatsauto():
     try:
-        data = request.json or {}
-        if data.get("event") != "message":
-            return "OK", 200
-        payload = data.get("payload") or {}
-        if payload.get("fromMe"):
-            return "OK", 200
-        chat_id = str(payload.get("from") or "")
-        texto = str(payload.get("body") or "").strip()
-        if not chat_id or not texto or "@g.us" in chat_id:
-            return "OK", 200
-        resp, pdf = procesar_ia(chat_id, "WhatsApp", texto)
-        hdr = {"X-Api-Key": WAHA_KEY, "Content-Type": "application/json"}
-        requests.post(f"{WAHA_URL}/api/sendText", headers=hdr, json={"session": "default", "chatId": chat_id, "text": resp}, timeout=10)
-        if pdf:
-            b = obtener_pdf_bytes()
-            if b:
-                b64_pdf = base64.b64encode(b).decode("utf-8")
-                requests.post(f"{WAHA_URL}/api/sendFile", headers=hdr, json={"session": "default", "chatId": chat_id, "caption": "📘 Catálogo Oficial WINER (16 Págs)", "file": {"mimetype": "application/pdf", "filename": "Catalogo_Winer_PVC.pdf", "data": b64_pdf}}, timeout=20)
-            else:
-                requests.post(f"{WAHA_URL}/api/sendText", headers=hdr, json={"session": "default", "chatId": chat_id, "text": f"📄 Descarga nuestro Catálogo Oficial aquí: {DRIVE_URL}"}, timeout=10)
-    except Exception as e:
-        print("Error WAHA:", e)
-    return "OK", 200
-
-@app.route("/macrodroid", methods=["POST"])
-def webhook_macrodroid():
-    try:
-        data = request.json or request.form or {}
+        data = request.form or request.json or {}
         remitente = str(data.get("sender") or "Cliente_WA").strip()
         texto = str(data.get("message") or "").strip()
-        if not texto or remitente.lower() in ["tú", "you", "whatsapp", "whatsapp business"]:
-            return "", 200
-
+        if not texto:
+            return {"reply": ""}, 200
         resp, pdf = procesar_ia(remitente, "WhatsApp", texto)
         if pdf:
             resp = resp + f"\n\n📘 Descarga aquí nuestro Catálogo Técnico Oficial WINER (16 Págs):\n{DRIVE_URL}"
-        return resp, 200, {"Content-Type": "text/plain; charset=utf-8"}
+        return {"reply": resp}, 200
     except Exception as e:
-        print("Error MacroDroid:", e)
-        return "", 200
+        print("Error WhatsAuto:", e)
+        return {"reply": ""}, 200
+
+@app.route("/whatsapp", methods=["GET", "POST"])
+def webhook_whatsapp():
+    if request.method == "GET":
+        return request.args.get("hub.challenge") if request.args.get("hub.verify_token") == VERIFY_TOKEN else ("Token inválido", 403)
+    try:
+        data = request.json or {}
+        val = next(iter(next(iter(data.get("entry", []))).get("changes", []))).get("value", {})
+        if "messages" in val:
+            msg = next(iter(val["messages"]))
+            tel = msg["from"]
+            if msg["type"] == "text":
+                resp, pdf = procesar_ia(tel, "WhatsApp", msg["text"]["body"])
+                hdr = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
+                url_wa = f"https://facebook.com{WHATSAPP_PHONE_ID}/messages"
+                requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "text", "text": {"body": resp}})
+                if pdf:
+                    b = obtener_pdf_bytes()
+                    if b:
+                        m = requests.post(f"https://facebook.com{WHATSAPP_PHONE_ID}/media", headers=hdr, data={"messaging_product": "whatsapp"}, files={"file": ("Catalogo_Winer_PVC.pdf", b, "application/pdf")}).json().get("id")
+                        if m:
+                            requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "document", "document": {"id": m, "filename": "Catalogo_Winer_PVC.pdf", "caption": "📘 Catálogo Oficial WINER"}})
+                    else:
+requests.post(url_wa, headers={**hdr, "Content-Type": "application/json"}, json={"messaging_product": "whatsapp", "to": tel, "type": "text", "text": {"body": f"📄 Catálogo Oficial WINER: {DRIVE_URL}"}})
+except Exception as e:
+print("Error Meta WA:", e)
+return "OK", 200
 @app.route("/", methods=["GET"])
 def home():
-    return "Agente IA Winer Activo 24/7 (Telegram + WhatsApp)", 200
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+return "Agente IA Winer Activo 24/7 (Telegram + WhatsApp)", 200
+if name == "main":
+app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))

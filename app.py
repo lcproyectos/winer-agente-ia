@@ -151,6 +151,10 @@ def webhook_whatsauto():
         texto = str(data.get("message") or "").strip()
         if not texto:
             return {"reply": ""}, 200
+        # Filtro anti-bucle en servidor
+        frases_bot = ["WINER", "Catálogo Técnico Oficial", "calculo el valor referencial", "bucle de mensajes"]
+        if any(f in texto for f in frases_bot):
+            return {"reply": ""}, 200
         resp, pdf = procesar_ia(remitente, "WhatsApp", texto)
         if pdf:
             resp = resp + f"\n\n📘 Descarga aquí nuestro Catálogo Técnico Oficial WINER (16 Págs):\n{DRIVE_URL}"
